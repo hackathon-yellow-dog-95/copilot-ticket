@@ -27,6 +27,10 @@ class User(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
+    @property
+    def is_agent(self) -> bool:
+        return self.role == Role.AGENT
+
 
 class Status(StrEnum):
     OPEN = "open"

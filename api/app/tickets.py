@@ -193,6 +193,7 @@ _ERROR_RESPONSES: dict[type[ticket_service.TicketError], tuple[int, str]] = {
     ticket_service.InvalidAssignee: (422, "Assignee must be an active Agent"),
     ticket_service.TicketForbidden: (403, "You may not make this change to the Ticket"),
     ticket_service.TicketClosed: (409, "The Ticket is Closed and can't be changed"),
+    ticket_service.InvalidTransition: (409, "That Status change isn't valid from the current Status"),
 }
 
 

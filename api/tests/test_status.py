@@ -52,6 +52,8 @@ REQUESTER_CUSTOMER_ALLOWED = {("resolved", "open"), *((s, "closed") for s in NON
 
 
 def test_requester_customer_may_only_reopen_or_close(sign_up, agent_client):
+    """Reopening from anything but Resolved is an invalid transition (409); setting
+    In Progress or Resolved is never allowed for a Customer (403)."""
     alice = sign_up("alice@example.com")
     for current in NON_CLOSED:
         for target in STATUSES:
@@ -62,7 +64,8 @@ def test_requester_customer_may_only_reopen_or_close(sign_up, agent_client):
                 assert response.json()["status"] == target
                 assert events(alice, number)[-1]["actor"]["id"] == me(alice)["id"]
             else:
-                assert response.status_code == 403, (current, target, response.text)
+                expected = 409 if target == "open" else 403
+                assert response.status_code == expected, (current, target, response.text)
                 assert alice.get(f"/api/tickets/{number}").json()["status"] == current
 
 

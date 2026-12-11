@@ -6,6 +6,7 @@ export const formatTime = (iso) => new Date(iso).toLocaleString()
 
 // Mirrors the API's Status rules so the detail page only offers permitted actions:
 // Agents may set any Status, the Requester may Reopen or Close, and Closed is terminal.
+// Reopen is the Requester's action, so an Agent who isn't the Requester sees "Move to Open".
 export function statusActions(ticket, user) {
   if (!user || ticket.status === 'closed') return []
   const isAgent = user.role === 'agent'
@@ -15,7 +16,7 @@ export function statusActions(ticket, user) {
     if (status !== ticket.status && !actions.some((a) => a.status === status)) actions.push({ status, label })
   }
   if (isAgent) {
-    offer('open', ticket.status === 'resolved' ? 'Reopen' : 'Move to Open')
+    offer('open', isRequester && ticket.status === 'resolved' ? 'Reopen' : 'Move to Open')
     offer('in_progress', 'Start progress')
     offer('resolved', 'Resolve')
   } else if (isRequester && ticket.status === 'resolved') {

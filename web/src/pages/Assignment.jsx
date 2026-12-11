@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../api.js'
+import { fetchAgents } from '../agents.js'
 import { useAuth } from '../auth.jsx'
 
 // Agent-only controls to assign a non-Closed Ticket to an active Agent, or unassign it.
@@ -12,8 +13,8 @@ export default function AssignmentControls({ ticket, onChanged }) {
 
   useEffect(() => {
     if (!isAgent) return
-    api('/users')
-      .then((users) => setAgents(users.filter((u) => u.role === 'agent' && !u.deactivated)))
+    fetchAgents({ includeDeactivated: false })
+      .then(setAgents)
       .catch((err) => setError(errorMessage(err)))
   }, [isAgent])
 

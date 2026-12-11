@@ -6,7 +6,7 @@ from typing import Literal
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from app.models import Comment, EventKind, Priority, Role, Status, Ticket, TicketEvent, User
+from app.models import Comment, EventKind, Priority, Status, Ticket, TicketEvent, User
 
 
 class TicketError(Exception):
@@ -33,6 +33,15 @@ class TicketClosed(TicketError):
     """Closed is terminal: the Ticket can't change Status or take Comments."""
 
 
+class InvalidTransition(TicketError):
+    """The acting User may make this kind of Status change, just not from the current
+    Status (e.g. the Requester Reopening a Ticket that isn't Resolved)."""
+
+
+def is_requester(ticket: Ticket, user: User) -> bool:
+    return ticket.requester_id == user.id
+
+
 def raise_ticket(
     session: Session,
     actor: User,
@@ -44,7 +53,7 @@ def raise_ticket(
 ) -> Ticket:
     """Agents may raise a Ticket for any active User; everyone else is always the Requester."""
     requester = actor
-    if actor.role == Role.AGENT and requester_id is not None:
+    if actor.is_agent and requester_id is not None:
         requester = session.get(User, requester_id)
         if requester is None or requester.deactivated:
             raise InvalidRequester()
@@ -60,9 +69,15 @@ def raise_ticket(
 def _visible_to(actor: User) -> Select[tuple[Ticket]]:
     """Customers only ever see Tickets where they are the Requester; Agents see all."""
     query = select(Ticket)
-    if actor.role != Role.AGENT:
+    if not actor.is_agent:
         query = query.where(Ticket.requester_id == actor.id)
     return query
+
+
+def _locked(query: Select[tuple[Ticket]]) -> Select[tuple[Ticket]]:
+    """Row-lock the Tickets (and re-read them) so concurrent changes to the same Ticket
+    run one after another and each sees the other's result."""
+    return query.with_for_update(of=Ticket).execution_options(populate_existing=True)
 
 
 def get_ticket(session: Session, actor: User, number: int) -> Ticket:
@@ -72,8 +87,16 @@ def get_ticket(session: Session, actor: User, number: int) -> Ticket:
     return ticket
 
 
+def _get_ticket_for_update(session: Session, actor: User, number: int) -> Ticket:
+    """Every Ticket-changing path loads the Ticket through here, before checking rules."""
+    ticket = session.scalar(_locked(_visible_to(actor).where(Ticket.number == number)))
+    if ticket is None:
+        raise TicketNotFound()
+    return ticket
+
+
 @dataclass(frozen=True)
-class TicketPage:
+class TicketListResult:
     items: list[Ticket]
     total: int
 
@@ -88,7 +111,7 @@ def list_tickets(
     priority: Priority | None = None,
     title_contains: str | None = None,
     assignee: Literal["me", "none"] | int | None = None,
-) -> TicketPage:
+) -> TicketListResult:
     """Visible Tickets matching every given filter, most recently updated first.
     The Assignee filter is for Agents only and is ignored for anyone else."""
     query = _visible_to(actor)
@@ -98,7 +121,7 @@ def list_tickets(
         query = query.where(Ticket.priority == priority)
     if title_contains:
         query = query.where(Ticket.title.icontains(title_contains, autoescape=True))
-    if actor.role == Role.AGENT and assignee is not None:
+    if actor.is_agent and assignee is not None:
         if assignee == "none":
             query = query.where(Ticket.assignee_id.is_(None))
         else:
@@ -109,18 +132,18 @@ def list_tickets(
         .limit(page_size)
         .offset((page - 1) * page_size)
     ).all()
-    return TicketPage(items=list(items), total=total or 0)
+    return TicketListResult(items=list(items), total=total or 0)
 
 
 def add_comment(session: Session, actor: User, number: int, *, body: str) -> Comment:
     """Any User who can see a non-Closed Ticket may comment; it bumps the Ticket's
     last-updated time. The Requester commenting on a Resolved Ticket Reopens it."""
-    ticket = get_ticket(session, actor, number)
+    ticket = _get_ticket_for_update(session, actor, number)
     _ensure_not_closed(ticket)
     comment = Comment(ticket_number=ticket.number, author=actor, body=body)
     session.add(comment)
     ticket.updated_at = func.now()
-    if ticket.status == Status.RESOLVED and ticket.requester_id == actor.id:
+    if ticket.status == Status.RESOLVED and is_requester(ticket, actor):
         _set_status(session, ticket, actor, Status.OPEN)
     session.commit()
     session.refresh(comment)
@@ -174,28 +197,32 @@ def _ensure_not_closed(ticket: Ticket) -> None:
         raise TicketClosed()
 
 
-def _may_set_status(actor: User, ticket: Ticket, status: Status) -> bool:
-    """Agents may set any Status; the Requester may Reopen or Close. Rights add up."""
-    if actor.role == Role.AGENT:
-        return True
-    if ticket.requester_id != actor.id:
-        return False
-    reopening = ticket.status == Status.RESOLVED and status == Status.OPEN
-    return reopening or status == Status.CLOSED
+def _ensure_may_set_status(actor: User, ticket: Ticket, status: Status) -> None:
+    """Agents may set any Status; the Requester may Reopen a Resolved Ticket or Close.
+    Rights add up."""
+    if actor.is_agent:
+        return
+    if not is_requester(ticket, actor):
+        raise TicketForbidden()
+    if status == Status.CLOSED:
+        return
+    if status != Status.OPEN:
+        raise TicketForbidden()
+    if ticket.status != Status.RESOLVED:
+        raise InvalidTransition()
 
 
 def change_status(session: Session, actor: User, number: int, *, status: Status) -> Ticket:
-    ticket = get_ticket(session, actor, number)
+    ticket = _get_ticket_for_update(session, actor, number)
     _ensure_not_closed(ticket)
-    if not _may_set_status(actor, ticket, status):
-        raise TicketForbidden()
+    _ensure_may_set_status(actor, ticket, status)
     _set_status(session, ticket, actor, status)
     session.commit()
     session.refresh(ticket)
     return ticket
 
 
-def unassign(session: Session, ticket: Ticket, actor: User) -> None:
+def _unassign(session: Session, ticket: Ticket, actor: User) -> None:
     """Remove the Assignee, keeping the In Progress invariant: an In Progress Ticket
     drops back to Open. Records Ticket Events by `actor`; the caller commits."""
     _set_assignee(session, ticket, actor, None)
@@ -203,19 +230,29 @@ def unassign(session: Session, ticket: Ticket, actor: User) -> None:
         _set_status(session, ticket, actor, Status.OPEN)
 
 
+def unassign_all(session: Session, actor: User, user: User) -> None:
+    """An Agent leaving active duty gives up all their non-Closed Tickets. Ticket Events
+    are recorded as caused by `actor`; the caller commits."""
+    tickets = session.scalars(
+        _locked(select(Ticket).where(Ticket.assignee_id == user.id, Ticket.status != Status.CLOSED))
+    )
+    for ticket in tickets:
+        _unassign(session, ticket, actor)
+
+
 def assign_ticket(
     session: Session, actor: User, number: int, *, assignee_id: int | None
 ) -> Ticket:
     """Agents may assign a non-Closed Ticket to any active Agent, or unassign it."""
-    ticket = get_ticket(session, actor, number)
+    ticket = _get_ticket_for_update(session, actor, number)
     _ensure_not_closed(ticket)
-    if actor.role != Role.AGENT:
+    if not actor.is_agent:
         raise TicketForbidden()
     if assignee_id is None:
-        unassign(session, ticket, actor)
+        _unassign(session, ticket, actor)
     else:
         assignee = session.get(User, assignee_id)
-        if assignee is None or assignee.deactivated or assignee.role != Role.AGENT:
+        if assignee is None or assignee.deactivated or not assignee.is_agent:
             raise InvalidAssignee()
         _set_assignee(session, ticket, actor, assignee)
     session.commit()
@@ -225,9 +262,9 @@ def assign_ticket(
 
 def _ensure_may_edit_text(actor: User, ticket: Ticket) -> None:
     """Agents may edit title and description until Closed; the Requester only while Open."""
-    if actor.role == Role.AGENT:
+    if actor.is_agent:
         return
-    if ticket.requester_id != actor.id or ticket.status != Status.OPEN:
+    if not is_requester(ticket, actor) or ticket.status != Status.OPEN:
         raise TicketForbidden()
 
 
@@ -240,22 +277,28 @@ def edit_ticket(
     description: str | None = None,
     priority: Priority | None = None,
 ) -> Ticket:
-    """Partial update. Fields left as None or equal to the current value aren't edits;
-    every actual Priority change writes a Ticket Event."""
-    ticket = get_ticket(session, actor, number)
+    """Partial update. Fields left as None or equal to the current value aren't edits,
+    so an edit that changes nothing is accepted and leaves the Ticket untouched
+    (including its last-updated time). Every actual Priority change writes a Ticket Event."""
+    ticket = _get_ticket_for_update(session, actor, number)
     _ensure_not_closed(ticket)
+    changed = False
     if title is not None and title != ticket.title:
         _ensure_may_edit_text(actor, ticket)
         ticket.title = title
+        changed = True
     if description is not None and description != ticket.description:
         _ensure_may_edit_text(actor, ticket)
         ticket.description = description
+        changed = True
     if priority is not None and priority != ticket.priority:
-        if actor.role != Role.AGENT:
+        if not actor.is_agent:
             raise TicketForbidden()
         _record(session, ticket, actor, EventKind.PRIORITY, ticket.priority, priority)
         ticket.priority = priority
-    ticket.updated_at = func.now()
+        changed = True
+    if changed:
+        ticket.updated_at = func.now()
     session.commit()
     session.refresh(ticket)
     return ticket
