@@ -75,6 +75,11 @@ curl -fsS -b "$jar" -X POST "$BASE_URL/api/tickets/$number/comments" -H 'Content
 curl -fsS -b "$jar" "$BASE_URL/api/tickets/$number/timeline" | grep -q '"body":"Smoke Comment"' \
   || fail "Comment missing from Timeline"
 
+echo "Checking the Requester can edit the description while Open"
+curl -fsS -b "$jar" -X PATCH "$BASE_URL/api/tickets/$number" -H 'Content-Type: application/json' \
+  -d '{"description":"Edited by the smoke test"}' | grep -q '"description":"Edited by the smoke test"' \
+  || fail "editing the Ticket failed"
+
 echo "Checking the Requester can Close the Ticket and it shows as a Ticket Event"
 curl -fsS -b "$jar" -X POST "$BASE_URL/api/tickets/$number/status" -H 'Content-Type: application/json' \
   -d '{"status":"closed"}' | grep -q '"status":"closed"' || fail "closing the Ticket failed"

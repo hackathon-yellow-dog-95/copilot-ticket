@@ -168,6 +168,43 @@ def change_status(session: Session, actor: User, number: int, *, status: Status)
     return ticket
 
 
+def _ensure_may_edit_text(actor: User, ticket: Ticket) -> None:
+    """Agents may edit title and description until Closed; the Requester only while Open."""
+    if actor.role == Role.AGENT:
+        return
+    if ticket.requester_id != actor.id or ticket.status != Status.OPEN:
+        raise TicketForbidden()
+
+
+def edit_ticket(
+    session: Session,
+    actor: User,
+    number: int,
+    *,
+    title: str | None = None,
+    description: str | None = None,
+    priority: Priority | None = None,
+) -> Ticket:
+    """Partial update. Fields left as None or equal to the current value aren't edits;
+    every actual Priority change writes a Ticket Event."""
+    ticket = get_ticket(session, actor, number)
+    _ensure_not_closed(ticket)
+    if title is not None and title != ticket.title:
+        _ensure_may_edit_text(actor, ticket)
+        ticket.title = title
+    if description is not None and description != ticket.description:
+        _ensure_may_edit_text(actor, ticket)
+        ticket.description = description
+    if priority is not None and priority != ticket.priority:
+        if actor.role != Role.AGENT:
+            raise TicketForbidden()
+        _record(session, ticket, actor, EventKind.PRIORITY, ticket.priority, priority)
+        ticket.priority = priority
+    ticket.updated_at = func.now()
+    session.commit()
+    session.refresh(ticket)
+    return ticket
+
 TimelineEntry = Comment | TicketEvent
 
 

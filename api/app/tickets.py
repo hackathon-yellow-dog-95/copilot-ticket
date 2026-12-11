@@ -76,6 +76,22 @@ def get_ticket(number: int, user: CurrentUser, session: DbSession) -> Ticket:
     return ticket_service.get_ticket(session, user, number)
 
 
+class TicketEdit(BaseModel):
+    title: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ] | None = None
+    description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
+    priority: Priority | None = None
+
+
+@router.patch("/{number}", response_model=TicketOut)
+def edit_ticket(number: int, body: TicketEdit, user: CurrentUser, session: DbSession) -> Ticket:
+    return ticket_service.edit_ticket(
+        session, user, number,
+        title=body.title, description=body.description, priority=body.priority,
+    )
+
+
 class StatusChange(BaseModel):
     status: Status
 
