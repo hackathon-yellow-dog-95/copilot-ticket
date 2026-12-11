@@ -24,3 +24,12 @@ export function statusActions(ticket, user) {
   if (isAgent || isRequester) offer('closed', 'Close')
   return actions
 }
+
+// Mirrors the API's edit rules: Agents may edit until Closed; the Requester only while Open.
+export function canEditText(ticket, user) {
+  if (!user || ticket.status === 'closed') return false
+  return user.role === 'agent' || (ticket.requester.id === user.id && ticket.status === 'open')
+}
+
+// Only Agents may change Priority after creation, and never on a Closed Ticket.
+export const canChangePriority = (ticket, user) => !!user && user.role === 'agent' && ticket.status !== 'closed'

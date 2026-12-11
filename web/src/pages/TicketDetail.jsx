@@ -4,6 +4,7 @@ import { api, ApiError, errorMessage } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { CommentBox, Timeline } from './Timeline.jsx'
 import AssignmentControls from './Assignment.jsx'
+import TicketEditor from './TicketEditor.jsx'
 import { formatTime, PRIORITY_LABELS, STATUS_LABELS, statusActions, ticketNumber } from '../tickets.js'
 
 function StatusActions({ ticket, onChanged }) {
@@ -94,6 +95,7 @@ export default function TicketDetail() {
       <AssignmentControls ticket={ticket} onChanged={load} />
       <h3>Description</h3>
       <p style={{ whiteSpace: 'pre-wrap' }}>{ticket.description}</p>
+      <TicketEditor key={ticket.updated_at} ticket={ticket} onChanged={load} />
       <h3>Timeline</h3>
       <Timeline entries={timeline} />
       {ticket.status === 'closed'
