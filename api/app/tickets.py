@@ -87,6 +87,17 @@ def change_status(
     return ticket_service.change_status(session, user, number, status=body.status)
 
 
+class AssigneeChange(BaseModel):
+    assignee_id: int | None
+
+
+@router.post("/{number}/assignee", response_model=TicketOut)
+def assign_ticket(
+    number: int, body: AssigneeChange, user: CurrentUser, session: DbSession
+) -> Ticket:
+    return ticket_service.assign_ticket(session, user, number, assignee_id=body.assignee_id)
+
+
 class CommentCreate(BaseModel):
     body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10000)]
 
@@ -155,6 +166,7 @@ def get_timeline(number: int, user: CurrentUser, session: DbSession) -> list[Tim
 _ERROR_RESPONSES: dict[type[ticket_service.TicketError], tuple[int, str]] = {
     ticket_service.TicketNotFound: (404, "Ticket not found"),
     ticket_service.InvalidRequester: (422, "Requester must be an active User"),
+    ticket_service.InvalidAssignee: (422, "Assignee must be an active Agent"),
     ticket_service.TicketForbidden: (403, "You may not make this change to the Ticket"),
     ticket_service.TicketClosed: (409, "The Ticket is Closed and can't be changed"),
 }
