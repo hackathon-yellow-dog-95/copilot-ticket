@@ -1,6 +1,7 @@
 """The Ticket domain service: every Ticket rule lives here, and HTTP routes only call this."""
 
 from dataclasses import dataclass
+from typing import Literal
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
@@ -77,9 +78,31 @@ class TicketPage:
     total: int
 
 
-def list_tickets(session: Session, actor: User, *, page: int, page_size: int) -> TicketPage:
-    """Visible Tickets, most recently updated first."""
+def list_tickets(
+    session: Session,
+    actor: User,
+    *,
+    page: int,
+    page_size: int,
+    status: Status | None = None,
+    priority: Priority | None = None,
+    title_contains: str | None = None,
+    assignee: Literal["me", "none"] | int | None = None,
+) -> TicketPage:
+    """Visible Tickets matching every given filter, most recently updated first.
+    The Assignee filter is for Agents only and is ignored for anyone else."""
     query = _visible_to(actor)
+    if status is not None:
+        query = query.where(Ticket.status == status)
+    if priority is not None:
+        query = query.where(Ticket.priority == priority)
+    if title_contains:
+        query = query.where(Ticket.title.icontains(title_contains, autoescape=True))
+    if actor.role == Role.AGENT and assignee is not None:
+        if assignee == "none":
+            query = query.where(Ticket.assignee_id.is_(None))
+        else:
+            query = query.where(Ticket.assignee_id == (actor.id if assignee == "me" else assignee))
     total = session.scalar(select(func.count()).select_from(query.subquery()))
     items = session.scalars(
         query.order_by(Ticket.updated_at.desc(), Ticket.number.desc())
