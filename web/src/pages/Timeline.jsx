@@ -1,12 +1,35 @@
 import { useState } from 'react'
 import { api, errorMessage } from '../api.js'
-import { formatTime } from '../tickets.js'
+import { formatTime, PRIORITY_LABELS, STATUS_LABELS } from '../tickets.js'
 
-// Each entry has a `type`; Ticket Events (type "event") will get their own, visibly different, rendering.
+const EVENT_FIELDS = { status: 'Status', priority: 'Priority', assignee: 'Assignee' }
+
+function eventValue(kind, value) {
+  if (value === null || value === undefined) return kind === 'assignee' ? 'Unassigned' : '—'
+  if (kind === 'assignee') return value.display_name
+  return (kind === 'status' ? STATUS_LABELS : PRIORITY_LABELS)[value] ?? value
+}
+
+// Ticket Events are system records: rendered as a compact, muted line, never like a Comment.
+function TicketEventEntry({ entry }) {
+  return (
+    <li
+      className="timeline-event"
+      style={{ color: '#555', fontSize: '0.9em', fontStyle: 'italic', borderLeft: '3px solid #bbb', paddingLeft: '0.5em', margin: '0.5em 0' }}
+    >
+      ⚙ {entry.actor.display_name} changed {EVENT_FIELDS[entry.kind]} from{' '}
+      <strong>{eventValue(entry.kind, entry.old_value)}</strong> to{' '}
+      <strong>{eventValue(entry.kind, entry.new_value)}</strong>{' '}
+      <time dateTime={entry.created_at}>{formatTime(entry.created_at)}</time>
+    </li>
+  )
+}
+
 function TimelineEntry({ entry }) {
+  if (entry.type === 'event') return <TicketEventEntry entry={entry} />
   if (entry.type === 'comment') {
     return (
-      <li className="timeline-comment">
+      <li className="timeline-comment" style={{ border: '1px solid #ddd', borderRadius: 4, padding: '0.5em', margin: '0.5em 0' }}>
         <p>
           <strong>{entry.author.display_name}</strong>{' '}
           <time dateTime={entry.created_at}>{formatTime(entry.created_at)}</time>
@@ -19,7 +42,7 @@ function TimelineEntry({ entry }) {
 }
 
 export function Timeline({ entries }) {
-  if (entries.length === 0) return <p>No Comments yet.</p>
+  if (entries.length === 0) return <p>Nothing here yet.</p>
   return (
     <ol style={{ listStyle: 'none', padding: 0 }}>
       {entries.map((entry) => <TimelineEntry key={`${entry.type}-${entry.id}`} entry={entry} />)}

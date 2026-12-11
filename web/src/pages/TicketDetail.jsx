@@ -1,8 +1,41 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, ApiError, errorMessage } from '../api.js'
+import { useAuth } from '../auth.jsx'
 import { CommentBox, Timeline } from './Timeline.jsx'
-import { formatTime, PRIORITY_LABELS, STATUS_LABELS, ticketNumber } from '../tickets.js'
+import { formatTime, PRIORITY_LABELS, STATUS_LABELS, statusActions, ticketNumber } from '../tickets.js'
+
+function StatusActions({ ticket, onChanged }) {
+  const { user } = useAuth()
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const actions = statusActions(ticket, user)
+  if (actions.length === 0) return null
+
+  async function change(status) {
+    setBusy(true)
+    setError(null)
+    try {
+      await api(`/tickets/${ticket.number}/status`, { method: 'POST', body: { status } })
+      await onChanged()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section aria-label="Status actions">
+      {actions.map(({ status, label }) => (
+        <button key={status} type="button" disabled={busy} onClick={() => change(status)} style={{ marginRight: '0.5em' }}>
+          {label}
+        </button>
+      ))}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  )
+}
 
 export default function TicketDetail() {
   const { number } = useParams()
@@ -56,11 +89,14 @@ export default function TicketDetail() {
         <dt>Last updated</dt>
         <dd>{formatTime(ticket.updated_at)}</dd>
       </dl>
+      <StatusActions ticket={ticket} onChanged={load} />
       <h3>Description</h3>
       <p style={{ whiteSpace: 'pre-wrap' }}>{ticket.description}</p>
       <h3>Timeline</h3>
       <Timeline entries={timeline} />
-      <CommentBox number={ticket.number} onPosted={load} />
+      {ticket.status === 'closed'
+        ? <p>This Ticket is Closed; no further Comments can be added.</p>
+        : <CommentBox number={ticket.number} onPosted={load} />}
     </article>
   )
 }
