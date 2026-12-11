@@ -20,6 +20,10 @@ class InvalidRequester(TicketError):
     """The chosen Requester is unknown or Deactivated."""
 
 
+class InvalidAssignee(TicketError):
+    """The chosen Assignee is unknown, Deactivated or not an Agent."""
+
+
 class TicketForbidden(TicketError):
     """The acting User can see the Ticket but may not make this change."""
 
@@ -163,6 +167,34 @@ def change_status(session: Session, actor: User, number: int, *, status: Status)
     if not _may_set_status(actor, ticket, status):
         raise TicketForbidden()
     _set_status(session, ticket, actor, status)
+    session.commit()
+    session.refresh(ticket)
+    return ticket
+
+
+def unassign(session: Session, ticket: Ticket, actor: User) -> None:
+    """Remove the Assignee, keeping the In Progress invariant: an In Progress Ticket
+    drops back to Open. Records Ticket Events by `actor`; the caller commits."""
+    _set_assignee(session, ticket, actor, None)
+    if ticket.status == Status.IN_PROGRESS:
+        _set_status(session, ticket, actor, Status.OPEN)
+
+
+def assign_ticket(
+    session: Session, actor: User, number: int, *, assignee_id: int | None
+) -> Ticket:
+    """Agents may assign a non-Closed Ticket to any active Agent, or unassign it."""
+    ticket = get_ticket(session, actor, number)
+    _ensure_not_closed(ticket)
+    if actor.role != Role.AGENT:
+        raise TicketForbidden()
+    if assignee_id is None:
+        unassign(session, ticket, actor)
+    else:
+        assignee = session.get(User, assignee_id)
+        if assignee is None or assignee.deactivated or assignee.role != Role.AGENT:
+            raise InvalidAssignee()
+        _set_assignee(session, ticket, actor, assignee)
     session.commit()
     session.refresh(ticket)
     return ticket
