@@ -69,6 +69,12 @@ for page in "tickets/new" "tickets/$number"; do
   curl -fsS "$BASE_URL/$page" | grep -q '<div id="root">' || fail "/$page not served"
 done
 
+echo "Checking a Comment appears in the Ticket's Timeline"
+curl -fsS -b "$jar" -X POST "$BASE_URL/api/tickets/$number/comments" -H 'Content-Type: application/json' \
+  -d '{"body":"Smoke Comment"}' >/dev/null || fail "adding a Comment failed"
+curl -fsS -b "$jar" "$BASE_URL/api/tickets/$number/timeline" | grep -q '"body":"Smoke Comment"' \
+  || fail "Comment missing from Timeline"
+
 ticket_survives() {
   for _ in $(seq 1 30); do
     if curl -fsS -b "$jar" "$BASE_URL/api/tickets/$number" 2>/dev/null | grep -q '"title":"Smoke Ticket"'; then

@@ -1,20 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, ApiError, errorMessage } from '../api.js'
+import { CommentBox, Timeline } from './Timeline.jsx'
 import { formatTime, PRIORITY_LABELS, STATUS_LABELS, ticketNumber } from '../tickets.js'
 
 export default function TicketDetail() {
   const { number } = useParams()
   const [ticket, setTicket] = useState(null)
+  const [timeline, setTimeline] = useState([])
   const [error, setError] = useState(null)
+
+  const load = useCallback(
+    () =>
+      Promise.all([api(`/tickets/${number}`), api(`/tickets/${number}/timeline`)])
+        .then(([t, entries]) => {
+          setTicket(t)
+          setTimeline(entries)
+        })
+        .catch((err) => setError(err instanceof ApiError && err.status === 404 ? 'Ticket not found.' : errorMessage(err))),
+    [number],
+  )
 
   useEffect(() => {
     setTicket(null)
+    setTimeline([])
     setError(null)
-    api(`/tickets/${number}`)
-      .then(setTicket)
-      .catch((err) => setError(err instanceof ApiError && err.status === 404 ? 'Ticket not found.' : errorMessage(err)))
-  }, [number])
+    load()
+  }, [load])
 
   if (error) {
     return (
@@ -46,6 +58,9 @@ export default function TicketDetail() {
       </dl>
       <h3>Description</h3>
       <p style={{ whiteSpace: 'pre-wrap' }}>{ticket.description}</p>
+      <h3>Timeline</h3>
+      <Timeline entries={timeline} />
+      <CommentBox number={ticket.number} onPosted={load} />
     </article>
   )
 }

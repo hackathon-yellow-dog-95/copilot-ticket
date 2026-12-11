@@ -150,15 +150,14 @@ def test_list_rows_show_triage_fields(sign_up):
     assert row["updated_at"] == raised["updated_at"]
 
 
-def test_list_is_sorted_by_most_recently_updated(sign_up, migrated_engine):
+def test_list_is_sorted_by_most_recently_updated(sign_up):
     alice = sign_up("alice@example.com")
     for _ in range(3):
         raise_ticket(alice)
-    with migrated_engine.begin() as conn:
-        conn.exec_driver_sql(
-            "UPDATE tickets SET updated_at = now() + interval '1 hour' WHERE number = 1"
-        )
 
+    response = alice.post("/api/tickets/1/comments", json={"body": "Any news?"})
+
+    assert response.status_code == 201, response.text
     assert numbers(alice.get("/api/tickets").json()) == [1, 3, 2]
 
 

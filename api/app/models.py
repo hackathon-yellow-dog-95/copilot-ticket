@@ -61,3 +61,19 @@ class Ticket(Base):
 
     requester: Mapped[User] = relationship(foreign_keys=[requester_id], lazy="joined")
     assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id], lazy="joined")
+
+
+class Comment(Base):
+    """Append-only: there is deliberately no way to edit or delete one."""
+
+    __tablename__ = "comments"
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    ticket_number: Mapped[int] = mapped_column(ForeignKey("tickets.number"))
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    author: Mapped[User] = relationship(lazy="joined")

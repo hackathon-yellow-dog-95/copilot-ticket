@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from app.models import Priority, Role, Ticket, User
+from app.models import Comment, Priority, Role, Ticket, User
 
 
 class TicketError(Exception):
@@ -75,3 +75,28 @@ def list_tickets(session: Session, actor: User, *, page: int, page_size: int) ->
         .offset((page - 1) * page_size)
     ).all()
     return TicketPage(items=list(items), total=total or 0)
+
+
+def add_comment(session: Session, actor: User, number: int, *, body: str) -> Comment:
+    """Any User who can see the Ticket may comment; it bumps the Ticket's last-updated time."""
+    ticket = get_ticket(session, actor, number)
+    comment = Comment(ticket_number=ticket.number, author=actor, body=body)
+    session.add(comment)
+    ticket.updated_at = func.now()
+    session.commit()
+    session.refresh(comment)
+    return comment
+
+
+TimelineEntry = Comment
+
+
+def get_timeline(session: Session, actor: User, number: int) -> list[TimelineEntry]:
+    """The Ticket's Comments (and, later, Ticket Events), oldest first."""
+    ticket = get_ticket(session, actor, number)
+    comments = session.scalars(
+        select(Comment)
+        .where(Comment.ticket_number == ticket.number)
+        .order_by(Comment.created_at, Comment.id)
+    ).all()
+    return list(comments)
