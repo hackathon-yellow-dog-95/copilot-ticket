@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app import auth
+from app import auth, users
 from app.db import get_session
 
 
@@ -37,4 +37,5 @@ def health(session: Annotated[Session, Depends(get_session)]) -> dict[str, str]:
 
 
 api.include_router(auth.router)
+api.include_router(users.router)
 app.include_router(api)
