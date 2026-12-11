@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, errorMessage } from '../api.js'
+import { fetchAgents } from '../agents.js'
 import { useAuth } from '../auth.jsx'
 import { formatTime, PRIORITY_LABELS, STATUS_LABELS, ticketNumber } from '../tickets.js'
 
@@ -30,8 +31,9 @@ export default function TicketList() {
 
   useEffect(() => {
     if (!isAgent) return
-    api('/users')
-      .then((users) => setAgents(users.filter((u) => u.role === 'agent')))
+    // The filter offers every Agent, so Tickets still assigned to Deactivated ones can be found.
+    fetchAgents({ includeDeactivated: true })
+      .then(setAgents)
       .catch(() => setAgents([]))
   }, [isAgent])
 
