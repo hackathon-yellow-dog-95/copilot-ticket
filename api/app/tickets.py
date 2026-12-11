@@ -3,11 +3,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, FastAPI, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app import ticket_service
 from app.auth import CurrentUser, DbSession
-from app.models import Comment, Priority, Status, Ticket
+from app.models import Comment, EventKind, Priority, Status, Ticket, TicketEvent, User
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -76,6 +76,17 @@ def get_ticket(number: int, user: CurrentUser, session: DbSession) -> Ticket:
     return ticket_service.get_ticket(session, user, number)
 
 
+class StatusChange(BaseModel):
+    status: Status
+
+
+@router.post("/{number}/status", response_model=TicketOut)
+def change_status(
+    number: int, body: StatusChange, user: CurrentUser, session: DbSession
+) -> Ticket:
+    return ticket_service.change_status(session, user, number, status=body.status)
+
+
 class CommentCreate(BaseModel):
     body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10000)]
 
@@ -92,7 +103,36 @@ class CommentOut(BaseModel):
     created_at: datetime
 
 
-TimelineEntryOut = CommentOut
+class TicketEventOut(BaseModel):
+    """A Timeline entry for a Ticket Event. Values are Status/Priority values, or for
+    Assignee events the User (None when unassigned)."""
+
+    type: Literal["event"] = "event"
+    id: int
+    actor: UserRef
+    kind: EventKind
+    old_value: str | UserRef | None
+    new_value: str | UserRef | None
+    created_at: datetime
+
+    @classmethod
+    def from_event(cls, session: DbSession, event: TicketEvent) -> "TicketEventOut":
+        def value(raw: str | None) -> str | UserRef | None:
+            if raw is None or event.kind != EventKind.ASSIGNEE:
+                return raw
+            return UserRef.model_validate(session.get(User, int(raw)))
+
+        return cls(
+            id=event.id,
+            actor=UserRef.model_validate(event.actor),
+            kind=event.kind,
+            old_value=value(event.old_value),
+            new_value=value(event.new_value),
+            created_at=event.created_at,
+        )
+
+
+TimelineEntryOut = Annotated[CommentOut | TicketEventOut, Field(discriminator="type")]
 
 
 @router.post("/{number}/comments", status_code=201, response_model=CommentOut)
@@ -103,13 +143,20 @@ def add_comment(
 
 
 @router.get("/{number}/timeline", response_model=list[TimelineEntryOut])
-def get_timeline(number: int, user: CurrentUser, session: DbSession) -> list[Comment]:
-    return ticket_service.get_timeline(session, user, number)
+def get_timeline(number: int, user: CurrentUser, session: DbSession) -> list[TimelineEntryOut]:
+    return [
+        CommentOut.model_validate(e)
+        if isinstance(e, Comment)
+        else TicketEventOut.from_event(session, e)
+        for e in ticket_service.get_timeline(session, user, number)
+    ]
 
 
 _ERROR_RESPONSES: dict[type[ticket_service.TicketError], tuple[int, str]] = {
     ticket_service.TicketNotFound: (404, "Ticket not found"),
     ticket_service.InvalidRequester: (422, "Requester must be an active User"),
+    ticket_service.TicketForbidden: (403, "You may not make this change to the Ticket"),
+    ticket_service.TicketClosed: (409, "The Ticket is Closed and can't be changed"),
 }
 
 

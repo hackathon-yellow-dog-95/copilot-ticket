@@ -75,6 +75,12 @@ curl -fsS -b "$jar" -X POST "$BASE_URL/api/tickets/$number/comments" -H 'Content
 curl -fsS -b "$jar" "$BASE_URL/api/tickets/$number/timeline" | grep -q '"body":"Smoke Comment"' \
   || fail "Comment missing from Timeline"
 
+echo "Checking the Requester can Close the Ticket and it shows as a Ticket Event"
+curl -fsS -b "$jar" -X POST "$BASE_URL/api/tickets/$number/status" -H 'Content-Type: application/json' \
+  -d '{"status":"closed"}' | grep -q '"status":"closed"' || fail "closing the Ticket failed"
+curl -fsS -b "$jar" "$BASE_URL/api/tickets/$number/timeline" | grep -q '"type":"event","id":[0-9]*,.*"kind":"status"' \
+  || fail "Status Ticket Event missing from Timeline"
+
 ticket_survives() {
   for _ in $(seq 1 30); do
     if curl -fsS -b "$jar" "$BASE_URL/api/tickets/$number" 2>/dev/null | grep -q '"title":"Smoke Ticket"'; then

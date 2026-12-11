@@ -77,3 +77,30 @@ class Comment(Base):
     )
 
     author: Mapped[User] = relationship(lazy="joined")
+
+
+class EventKind(StrEnum):
+    """Which Ticket field a Ticket Event records a change to."""
+
+    STATUS = "status"
+    PRIORITY = "priority"
+    ASSIGNEE = "assignee"
+
+
+class TicketEvent(Base):
+    """Append-only. Values are stored as text: the Status/Priority value, or the Assignee's
+    User id (None when unassigned)."""
+
+    __tablename__ = "ticket_events"
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    ticket_number: Mapped[int] = mapped_column(ForeignKey("tickets.number"))
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[EventKind] = mapped_column(String(20))
+    old_value: Mapped[str | None] = mapped_column(Text)
+    new_value: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    actor: Mapped[User] = relationship(lazy="joined")
