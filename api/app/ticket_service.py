@@ -1,0 +1,66 @@
+"""The Ticket domain service: every Ticket rule lives here, and HTTP routes only call this."""
+
+from dataclasses import dataclass
+
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session
+
+from app.models import Priority, Role, Ticket, User
+
+
+class TicketError(Exception):
+    """Base for domain refusals; the API maps each subclass to an HTTP status."""
+
+
+class TicketNotFound(TicketError):
+    """The Ticket doesn't exist or isn't visible to the acting User."""
+
+
+def raise_ticket(
+    session: Session,
+    actor: User,
+    *,
+    title: str,
+    description: str,
+    priority: Priority = Priority.MEDIUM,
+) -> Ticket:
+    ticket = Ticket(
+        title=title, description=description, priority=priority, requester=actor
+    )
+    session.add(ticket)
+    session.commit()
+    session.refresh(ticket)
+    return ticket
+
+
+def _visible_to(actor: User) -> Select[tuple[Ticket]]:
+    """Customers only ever see Tickets where they are the Requester; Agents see all."""
+    query = select(Ticket)
+    if actor.role != Role.AGENT:
+        query = query.where(Ticket.requester_id == actor.id)
+    return query
+
+
+def get_ticket(session: Session, actor: User, number: int) -> Ticket:
+    ticket = session.scalar(_visible_to(actor).where(Ticket.number == number))
+    if ticket is None:
+        raise TicketNotFound()
+    return ticket
+
+
+@dataclass(frozen=True)
+class TicketPage:
+    items: list[Ticket]
+    total: int
+
+
+def list_tickets(session: Session, actor: User, *, page: int, page_size: int) -> TicketPage:
+    """Visible Tickets, most recently updated first."""
+    query = _visible_to(actor)
+    total = session.scalar(select(func.count()).select_from(query.subquery()))
+    items = session.scalars(
+        query.order_by(Ticket.updated_at.desc(), Ticket.number.desc())
+        .limit(page_size)
+        .offset((page - 1) * page_size)
+    ).all()
+    return TicketPage(items=list(items), total=total or 0)

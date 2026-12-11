@@ -58,4 +58,33 @@ curl -fsS -b "$jar" "$BASE_URL/api/auth/me" | grep -q "\"email\":\"$email\"" || 
 curl -fsS -b "$jar" -c "$jar" -X POST "$BASE_URL/api/auth/logout" >/dev/null || fail "logout failed"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" "$BASE_URL/api/auth/me")" = 401 ] || fail "still signed in after logout"
 
+echo "Checking a Ticket can be raised through nginx"
+curl -fsS -c "$jar" -X POST "$BASE_URL/api/auth/login" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$email\",\"password\":\"smoke-password\"}" >/dev/null || fail "login failed"
+ticket=$(curl -fsS -b "$jar" -X POST "$BASE_URL/api/tickets" -H 'Content-Type: application/json' \
+  -d '{"title":"Smoke Ticket","description":"Raised by the smoke test"}') || fail "raising a Ticket failed"
+number=$(echo "$ticket" | sed -n 's/.*"number":\([0-9][0-9]*\).*/\1/p')
+[ -n "$number" ] || fail "no Ticket Number in: $ticket"
+for page in "tickets/new" "tickets/$number"; do
+  curl -fsS "$BASE_URL/$page" | grep -q '<div id="root">' || fail "/$page not served"
+done
+
+ticket_survives() {
+  for _ in $(seq 1 30); do
+    if curl -fsS -b "$jar" "$BASE_URL/api/tickets/$number" 2>/dev/null | grep -q '"title":"Smoke Ticket"'; then
+      return 0
+    fi
+    sleep 1
+  done
+  fail "Ticket #$number missing after $1"
+}
+
+echo "Checking the Ticket survives a db restart"
+docker compose restart db
+ticket_survives "db restart"
+
+echo "Checking the Ticket survives recreating db with its volume"
+docker compose up -d --force-recreate --wait db
+ticket_survives "db recreate"
+
 echo "SMOKE OK"
