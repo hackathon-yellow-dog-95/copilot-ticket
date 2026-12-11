@@ -46,6 +46,40 @@ def test_customer_cannot_raise_a_ticket_for_someone_else(sign_up, agent_client):
     assert ticket["requester"]["id"] == alice_id
 
 
+def test_agent_raises_a_ticket_on_behalf_of_an_active_user(sign_up, agent_client):
+    alice = sign_up("alice@example.com", display_name="Alice")
+    alice_id = alice.get("/api/auth/me").json()["id"]
+
+    ticket = raise_ticket(agent_client, requester_id=alice_id)
+
+    assert ticket["requester"] == {"id": alice_id, "display_name": "Alice"}
+    assert alice.get(f"/api/tickets/{ticket['number']}").status_code == 200
+
+
+def test_agent_is_the_requester_when_none_is_chosen(agent_client):
+    agent_id = agent_client.get("/api/auth/me").json()["id"]
+
+    ticket = raise_ticket(agent_client)
+
+    assert ticket["requester"]["id"] == agent_id
+
+
+def test_agent_cannot_raise_a_ticket_for_a_deactivated_or_unknown_user(sign_up, agent_client):
+    alice = sign_up("alice@example.com")
+    alice_id = alice.get("/api/auth/me").json()["id"]
+    agent_client.patch(f"/api/users/{alice_id}", json={"deactivated": True})
+
+    for requester_id in (alice_id, 9999):
+        response = agent_client.post(
+            "/api/tickets",
+            json={"title": "VPN down", "description": "x", "requester_id": requester_id},
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"] == "Requester must be an active User"
+
+    assert agent_client.get("/api/tickets").json()["total"] == 0
+
+
 def test_requester_gets_their_ticket_by_number(sign_up):
     alice = sign_up("alice@example.com")
     raised = raise_ticket(alice, title="Laptop broken")

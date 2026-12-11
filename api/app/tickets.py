@@ -16,6 +16,7 @@ class TicketCreate(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     priority: Priority = Priority.MEDIUM
+    requester_id: int | None = None
 
 
 class UserRef(BaseModel):
@@ -65,7 +66,8 @@ def list_tickets(
 @router.post("", status_code=201, response_model=TicketOut)
 def raise_ticket(body: TicketCreate, user: CurrentUser, session: DbSession) -> Ticket:
     return ticket_service.raise_ticket(
-        session, user, title=body.title, description=body.description, priority=body.priority
+        session, user, title=body.title, description=body.description, priority=body.priority,
+        requester_id=body.requester_id,
     )
 
 
@@ -76,6 +78,7 @@ def get_ticket(number: int, user: CurrentUser, session: DbSession) -> Ticket:
 
 _ERROR_RESPONSES: dict[type[ticket_service.TicketError], tuple[int, str]] = {
     ticket_service.TicketNotFound: (404, "Ticket not found"),
+    ticket_service.InvalidRequester: (422, "Requester must be an active User"),
 }
 
 
