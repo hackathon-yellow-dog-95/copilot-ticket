@@ -16,6 +16,10 @@ class TicketNotFound(TicketError):
     """The Ticket doesn't exist or isn't visible to the acting User."""
 
 
+class InvalidRequester(TicketError):
+    """The chosen Requester is unknown or Deactivated."""
+
+
 def raise_ticket(
     session: Session,
     actor: User,
@@ -23,9 +27,16 @@ def raise_ticket(
     title: str,
     description: str,
     priority: Priority = Priority.MEDIUM,
+    requester_id: int | None = None,
 ) -> Ticket:
+    """Agents may raise a Ticket for any active User; everyone else is always the Requester."""
+    requester = actor
+    if actor.role == Role.AGENT and requester_id is not None:
+        requester = session.get(User, requester_id)
+        if requester is None or requester.deactivated:
+            raise InvalidRequester()
     ticket = Ticket(
-        title=title, description=description, priority=priority, requester=actor
+        title=title, description=description, priority=priority, requester=requester
     )
     session.add(ticket)
     session.commit()
