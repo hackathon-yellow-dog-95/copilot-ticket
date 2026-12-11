@@ -1,0 +1,25 @@
+# Development override with hot reload:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+services:
+  api:
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    volumes:
+      - ./api:/app
+
+  web:
+    build: !reset null
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev"
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    ports: !override
+      - "${WEB_PORT:-8080}:8080"
+    volumes:
+      - ./web:/app
+      - web-node-modules:/app/node_modules
+    healthcheck:
+      disable: true
+
+volumes:
+  web-node-modules:

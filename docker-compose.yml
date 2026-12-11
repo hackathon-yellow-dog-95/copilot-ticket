@@ -1,0 +1,41 @@
+# Production-like stack. Only `web` publishes a port; see docker-compose.dev.yml for hot reload.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ticketing}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ticketing}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ticketing}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ticketing}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      SEED_AGENT_EMAIL: ${SEED_AGENT_EMAIL:?set SEED_AGENT_EMAIL in .env}
+      SEED_AGENT_PASSWORD: ${SEED_AGENT_PASSWORD:?set SEED_AGENT_PASSWORD in .env}
+      SEED_AGENT_DISPLAY_NAME: ${SEED_AGENT_DISPLAY_NAME:-Agent}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:
