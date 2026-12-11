@@ -4,11 +4,12 @@ from alembic import context
 from sqlalchemy import create_engine
 
 from app.config import get_settings
+from app.models import Base
 
 if context.config.config_file_name is not None:
     fileConfig(context.config.config_file_name, disable_existing_loggers=False)
 
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def run_migrations_online() -> None:

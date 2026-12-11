@@ -11,7 +11,10 @@ if [ ! -f .env ]; then
   cp .env.example .env
 fi
 
+jar=".smoke-cookies.$$"
+
 cleanup() {
+  rm -f "$jar"
   if [ "${KEEP_STACK:-1}" = "0" ]; then
     docker compose down -v
   fi
@@ -37,5 +40,22 @@ curl -fsS "$BASE_URL/api/openapi.json" | grep -q '"/api/health"' || fail "OpenAP
 
 echo "Checking frontend is served"
 curl -fsS "$BASE_URL/" | grep -q '<div id="root">' || fail "frontend index not served"
+
+echo "Checking sign-in and register pages are served"
+for page in sign-in register; do
+  curl -fsS "$BASE_URL/$page" | grep -q '<div id="root">' || fail "/$page not served"
+done
+
+echo "Checking register, sign in, current User and sign out through nginx"
+email="smoke-$(date +%s)-$RANDOM@example.com"
+curl -fsS -X POST "$BASE_URL/api/auth/register" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$email\",\"display_name\":\"Smoke\",\"password\":\"smoke-password\",\"role\":\"agent\"}" \
+  | grep -q '"role":"customer"' || fail "register did not create a Customer"
+curl -fsS -c "$jar" -X POST "$BASE_URL/api/auth/login" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$email\",\"password\":\"smoke-password\"}" >/dev/null || fail "login failed"
+grep -q '#HttpOnly_' "$jar" || fail "session cookie is not httpOnly"
+curl -fsS -b "$jar" "$BASE_URL/api/auth/me" | grep -q "\"email\":\"$email\"" || fail "current User not returned"
+curl -fsS -b "$jar" -c "$jar" -X POST "$BASE_URL/api/auth/logout" >/dev/null || fail "logout failed"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" "$BASE_URL/api/auth/me")" = 401 ] || fail "still signed in after logout"
 
 echo "SMOKE OK"

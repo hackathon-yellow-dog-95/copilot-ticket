@@ -54,3 +54,41 @@ def client(migrated_engine):
 
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture
+def sign_up(migrated_engine):
+    """Factory: register a new Customer and return a TestClient signed in as them."""
+    from app.main import app
+
+    clients = []
+
+    def _sign_up(email, display_name="Customer", password="customer-password"):
+        c = TestClient(app)
+        clients.append(c)
+        registered = c.post(
+            "/api/auth/register",
+            json={"email": email, "display_name": display_name, "password": password},
+        )
+        assert registered.status_code == 201, registered.text
+        signed_in = c.post("/api/auth/login", json={"email": email, "password": password})
+        assert signed_in.status_code == 200, signed_in.text
+        return c
+
+    yield _sign_up
+    for c in clients:
+        c.close()
+
+
+@pytest.fixture
+def agent_client(client):
+    """The `client` fixture signed in as the seeded first Agent."""
+    signed_in = client.post(
+        "/api/auth/login",
+        json={
+            "email": os.environ["SEED_AGENT_EMAIL"],
+            "password": os.environ["SEED_AGENT_PASSWORD"],
+        },
+    )
+    assert signed_in.status_code == 200, signed_in.text
+    return client
