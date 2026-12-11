@@ -53,8 +53,16 @@ def list_tickets(
     session: DbSession,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+    status: Status | None = None,
+    priority: Priority | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    assignee: Annotated[str | None, Query(pattern=r"^(me|none|[0-9]{1,9})$")] = None,
 ) -> TicketPage:
-    result = ticket_service.list_tickets(session, user, page=page, page_size=page_size)
+    result = ticket_service.list_tickets(
+        session, user, page=page, page_size=page_size,
+        status=status, priority=priority, title_contains=q,
+        assignee=assignee if assignee in (None, "me", "none") else int(assignee),
+    )
     return TicketPage(
         items=[TicketOut.model_validate(t) for t in result.items],
         total=result.total,
