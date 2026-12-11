@@ -14,6 +14,8 @@ Open <http://localhost:8080>. Only the `web` container (nginx) is published; it 
 - Health: <http://localhost:8080/api/health>
 - OpenAPI docs: <http://localhost:8080/api/docs> (schema at `/api/openapi.json`)
 
+On startup the API seeds the first Agent from `SEED_AGENT_EMAIL`, `SEED_AGENT_PASSWORD` and `SEED_AGENT_DISPLAY_NAME` unless a User with that email already exists, so restarts never duplicate it or reset its password. Everyone else registers at `/register` and gets the Customer Role. Sessions last 8 hours in an `httpOnly` cookie; set `COOKIE_SECURE=true` when the site is served over HTTPS.
+
 Set `WEB_PORT` in `.env` to publish on a port other than 8080. Database data lives in the `db-data` named volume and survives restarts and rebuilds.
 
 ### Development (hot reload)

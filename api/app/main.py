@@ -1,12 +1,23 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app import auth
 from app.db import get_session
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    auth.seed_first_agent()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Helpdesk Ticketing API",
     docs_url="/api/docs",
     redoc_url=None,
@@ -25,4 +36,5 @@ def health(session: Annotated[Session, Depends(get_session)]) -> dict[str, str]:
     return {"status": "ok", "database": "ok"}
 
 
+api.include_router(auth.router)
 app.include_router(api)
