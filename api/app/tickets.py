@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, FastAPI, Query, Request
 from fastapi.responses import JSONResponse
@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app import ticket_service
 from app.auth import CurrentUser, DbSession
-from app.models import Priority, Status, Ticket
+from app.models import Comment, Priority, Status, Ticket
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -72,6 +72,37 @@ def raise_ticket(body: TicketCreate, user: CurrentUser, session: DbSession) -> T
 @router.get("/{number}", response_model=TicketOut)
 def get_ticket(number: int, user: CurrentUser, session: DbSession) -> Ticket:
     return ticket_service.get_ticket(session, user, number)
+
+
+class CommentCreate(BaseModel):
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10000)]
+
+
+class CommentOut(BaseModel):
+    """A Timeline entry for a Comment; `type` tells it apart from Ticket Events."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    type: Literal["comment"] = "comment"
+    id: int
+    author: UserRef
+    body: str
+    created_at: datetime
+
+
+TimelineEntryOut = CommentOut
+
+
+@router.post("/{number}/comments", status_code=201, response_model=CommentOut)
+def add_comment(
+    number: int, body: CommentCreate, user: CurrentUser, session: DbSession
+) -> Comment:
+    return ticket_service.add_comment(session, user, number, body=body.body)
+
+
+@router.get("/{number}/timeline", response_model=list[TimelineEntryOut])
+def get_timeline(number: int, user: CurrentUser, session: DbSession) -> list[Comment]:
+    return ticket_service.get_timeline(session, user, number)
 
 
 _ERROR_RESPONSES: dict[type[ticket_service.TicketError], tuple[int, str]] = {
