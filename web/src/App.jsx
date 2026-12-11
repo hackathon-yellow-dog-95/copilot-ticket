@@ -1,14 +1,16 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, ROLE_LABELS, useAuth } from './auth.jsx'
-import Home from './pages/Home.jsx'
+import NewTicket from './pages/NewTicket.jsx'
 import Register from './pages/Register.jsx'
 import SignIn from './pages/SignIn.jsx'
+import TicketDetail from './pages/TicketDetail.jsx'
+import TicketList from './pages/TicketList.jsx'
 
 function Header() {
   const { user, signOut } = useAuth()
   return (
     <header>
-      <h1>Helpdesk</h1>
+      <h1><Link to="/">Helpdesk</Link></h1>
       {user && (
         <p data-testid="current-user">
           Signed in as <strong>{user.display_name}</strong> ({user.email}) · {ROLE_LABELS[user.role]}{' '}
@@ -42,7 +44,9 @@ export default function App() {
           <Routes>
             <Route path="/sign-in" element={<RequireSignedOut><SignIn /></RequireSignedOut>} />
             <Route path="/register" element={<RequireSignedOut><Register /></RequireSignedOut>} />
-            <Route path="/" element={<RequireUser><Home /></RequireUser>} />
+            <Route path="/" element={<RequireUser><TicketList /></RequireUser>} />
+            <Route path="/tickets/new" element={<RequireUser><NewTicket /></RequireUser>} />
+            <Route path="/tickets/:number" element={<RequireUser><TicketDetail /></RequireUser>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
