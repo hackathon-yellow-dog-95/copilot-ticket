@@ -109,3 +109,19 @@ def test_customer_who_is_not_the_requester_gets_404(sign_up):
     number = raise_ticket(alice)["number"]
 
     assert edit(bob, number, title="Mine now").status_code == 404
+
+
+def test_an_edit_that_changes_nothing_leaves_the_ticket_untouched(sign_up, agent_client):
+    alice = sign_up("alice@example.com")
+    number = ticket_in("in_progress", alice, agent_client)
+    before = alice.get(f"/api/tickets/{number}").json()
+
+    for client, fields in [
+        (alice, {}),
+        (alice, {"title": before["title"], "priority": before["priority"]}),
+        (agent_client, {}),
+        (agent_client, {"description": before["description"]}),
+    ]:
+        response = edit(client, number, **fields)
+        assert response.status_code == 200, (fields, response.text)
+        assert response.json()["updated_at"] == before["updated_at"], fields
