@@ -1,4 +1,6 @@
-"""User administration. Role and Deactivated changes go only through `change_role` and `set_deactivated`."""
+"""User administration. Role and Deactivated changes go only through `change_role` and `set_deactivated`.
+
+Deactivating or demoting an Agent unassigns all their non-Closed Tickets."""
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -6,7 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import AgentUser, DbSession, UserOut
-from app.models import Role, User
+from app.models import Role, Status, Ticket, User
+from app.ticket_service import unassign
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -21,6 +24,8 @@ def change_role(session: Session, actor: User, user: User, role: Role) -> None:
     if user.id == actor.id and role != Role.AGENT:
         raise HTTPException(status_code=409, detail="You can't demote yourself")
     user.role = role
+    if role != Role.AGENT:
+        _unassign_all(session, actor, user)
 
 
 def set_deactivated(session: Session, actor: User, user: User, deactivated: bool) -> None:
@@ -28,6 +33,17 @@ def set_deactivated(session: Session, actor: User, user: User, deactivated: bool
     if user.id == actor.id and deactivated:
         raise HTTPException(status_code=409, detail="You can't deactivate yourself")
     user.deactivated = deactivated
+    if deactivated:
+        _unassign_all(session, actor, user)
+
+
+def _unassign_all(session: Session, actor: User, user: User) -> None:
+    """An Agent leaving active duty gives up all their non-Closed Tickets."""
+    tickets = session.scalars(
+        select(Ticket).where(Ticket.assignee_id == user.id, Ticket.status != Status.CLOSED)
+    )
+    for ticket in tickets:
+        unassign(session, ticket, actor)
 
 
 @router.get("", response_model=list[UserOut])
