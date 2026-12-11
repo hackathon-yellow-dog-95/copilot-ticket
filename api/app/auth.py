@@ -103,6 +103,15 @@ def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+def require_agent(user: CurrentUser) -> User:
+    if user.role != Role.AGENT:
+        raise HTTPException(status_code=403, detail="Agents only")
+    return user
+
+
+AgentUser = Annotated[User, Depends(require_agent)]
+
+
 @router.post("/login", response_model=UserOut)
 def login(body: LoginRequest, response: Response, session: DbSession) -> User:
     user = find_user_by_email(session, body.email)
